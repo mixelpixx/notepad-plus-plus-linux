@@ -68,6 +68,16 @@ void ConfigManager::setSessionRestoreEnabled(bool enabled)
     m_settings->setValue("General/RestoreSession", enabled);
 }
 
+bool ConfigManager::isMultiInstanceEnabled() const
+{
+    return m_settings->value("General/MultiInstance", false).toBool();
+}
+
+void ConfigManager::setMultiInstanceEnabled(bool enabled)
+{
+    m_settings->setValue("General/MultiInstance", enabled);
+}
+
 bool ConfigManager::isBackupEnabled() const
 {
     return m_settings->value("General/Backup", true).toBool();

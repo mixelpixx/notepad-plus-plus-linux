@@ -597,6 +597,7 @@ void PreferencesDialog::loadSettings()
     
     // General settings
     m_startupSessionCheck->setChecked(config.isSessionRestoreEnabled());
+    m_multiInstanceCheck->setChecked(config.isMultiInstanceEnabled());
     m_autoSaveCheck->setChecked(config.isAutoSaveEnabled());
     m_autoSaveIntervalSpin->setValue(config.getAutoSaveInterval());
     
@@ -666,6 +667,7 @@ void PreferencesDialog::saveSettings()
     
     // General settings
     config.setSessionRestoreEnabled(m_startupSessionCheck->isChecked());
+    config.setMultiInstanceEnabled(m_multiInstanceCheck->isChecked());
     config.setAutoSaveEnabled(m_autoSaveCheck->isChecked());
     config.setAutoSaveInterval(m_autoSaveIntervalSpin->value());
     

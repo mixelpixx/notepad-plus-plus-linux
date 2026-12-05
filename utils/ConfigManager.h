@@ -26,6 +26,9 @@ public:
     
     bool isSessionRestoreEnabled() const;
     void setSessionRestoreEnabled(bool enabled);
+
+    bool isMultiInstanceEnabled() const;
+    void setMultiInstanceEnabled(bool enabled);
     
     bool isBackupEnabled() const;
     void setBackupEnabled(bool enabled);

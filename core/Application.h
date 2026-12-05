@@ -14,7 +14,7 @@ class Application : public QObject
     Q_OBJECT
 
 public:
-    explicit Application(QObject *parent = nullptr);
+    explicit Application(bool sessionOwner = true, QObject *parent = nullptr);
     ~Application();
     
     // File operations
@@ -32,6 +32,7 @@ public:
     
     // Application control
     void show();
+    void raiseWindow();
     void setReadOnlyMode(bool readOnly);
     bool isReadOnly() const;
     void quit();
@@ -65,6 +66,7 @@ private slots:
 private:
     std::unique_ptr<MainWindow> m_mainWindow;
     bool m_readOnlyMode;
+    bool m_sessionOwner;
     QStringList m_recentFiles;
     QString m_sessionPath;
     

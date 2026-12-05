@@ -9,6 +9,10 @@
 #include <QStandardPaths>
 #include <QDir>
 #include <QMap>
+#include <QFileInfo>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <memory>
 #include "core/Application.h"
 
 int main(int argc, char *argv[])
@@ -110,9 +114,55 @@ int main(int argc, char *argv[])
     
     parser.addPositionalArgument("files", "Files to open", "[files...]");
     parser.process(app);
-    
-    // Create and initialize application
-    NotepadPlusPlus::Application notepadApp;
+
+    const QString instanceName =
+        QStringLiteral("notepadplusplus-") + QString::fromLocal8Bit(qgetenv("USER"));
+    const bool multiInstance = settings.value("General/MultiInstance", false).toBool();
+    bool primaryRunning = false;
+    {
+        QLocalSocket socket;
+        socket.connectToServer(instanceName);
+        primaryRunning = socket.waitForConnected(500);
+        if (primaryRunning && !multiInstance) {
+            QStringList paths;
+            for (const QString& file : parser.positionalArguments()) {
+                paths << QFileInfo(file).absoluteFilePath();
+            }
+            socket.write(paths.join('\n').toUtf8());
+            socket.waitForBytesWritten(2000);
+            socket.disconnectFromServer();
+            return 0;
+        }
+    }
+
+    NotepadPlusPlus::Application notepadApp(!primaryRunning);
+
+    QLocalServer instanceServer;
+    if (!primaryRunning) {
+        QLocalServer::removeServer(instanceName);
+        instanceServer.setSocketOptions(QLocalServer::UserAccessOption);
+    }
+    if (!primaryRunning && instanceServer.listen(instanceName)) {
+        QObject::connect(&instanceServer, &QLocalServer::newConnection, [&]() {
+            while (QLocalSocket* client = instanceServer.nextPendingConnection()) {
+                auto buffer = std::make_shared<QByteArray>();
+                QObject::connect(client, &QLocalSocket::readyRead, client, [client, buffer]() {
+                    buffer->append(client->readAll());
+                });
+                auto onDone = [&notepadApp, client, buffer]() {
+                    buffer->append(client->readAll());
+                    const QStringList paths =
+                        QString::fromUtf8(*buffer).split('\n', Qt::SkipEmptyParts);
+                    for (const QString& path : paths) {
+                        notepadApp.openFile(path);
+                    }
+                    notepadApp.raiseWindow();
+                    client->deleteLater();
+                };
+                QObject::connect(client, &QLocalSocket::disconnected, client, onDone);
+            }
+        });
+    }
     
     // Handle command line arguments
     if (parser.isSet(sessionOption)) {

@@ -13,9 +13,10 @@
 
 namespace NotepadPlusPlus {
 
-Application::Application(QObject *parent)
+Application::Application(bool sessionOwner, QObject *parent)
     : QObject(parent)
     , m_readOnlyMode(false)
+    , m_sessionOwner(sessionOwner)
 {
     initializeApplication();
 }
@@ -30,6 +31,7 @@ void Application::initializeApplication()
 {
     // Create main window
     m_mainWindow = std::make_unique<MainWindow>();
+    m_mainWindow->setSessionOwner(m_sessionOwner);
     
     // Load configuration
     loadConfiguration();
@@ -47,8 +49,7 @@ void Application::initializeApplication()
     loadPlugins();
     
     // Restore last session if configured
-    QSettings settings;
-    if (settings.value("General/RestoreSession", true).toBool()) {
+    if (m_sessionOwner && ConfigManager::instance().isSessionRestoreEnabled()) {
         restoreLastSession();
     }
 }
@@ -162,17 +163,20 @@ bool Application::saveSession(const QString& sessionPath)
 
 void Application::restoreLastSession()
 {
-    QString sessionDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    QString lastSessionPath = QDir(sessionDir).filePath("lastSession.ini");
-    
-    if (QFile::exists(lastSessionPath)) {
-        loadSession(lastSessionPath);
-    }
+    m_mainWindow->restoreSessionSnapshot();
 }
 
 void Application::show()
 {
     m_mainWindow->show();
+}
+
+void Application::raiseWindow()
+{
+    m_mainWindow->setWindowState(m_mainWindow->windowState() & ~Qt::WindowMinimized);
+    m_mainWindow->show();
+    m_mainWindow->raise();
+    m_mainWindow->activateWindow();
 }
 
 void Application::setReadOnlyMode(bool readOnly)

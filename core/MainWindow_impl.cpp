@@ -43,6 +43,9 @@
 #include <algorithm>
 #include <random>
 #include <QSet>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QDir>
 
 namespace NotepadPlusPlus {
 
@@ -950,9 +953,157 @@ void MainWindow::onAbout()
     aboutBox.exec();
 }
 
+static QString sessionSnapshotDir()
+{
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return QDir(dataDir).filePath("session");
+}
+
+bool MainWindow::saveSessionSnapshot()
+{
+    QDir dir(sessionSnapshotDir());
+    if (!dir.mkpath(".")) {
+        return false;
+    }
+
+    QList<QPair<EditorWidget*, QString>> tabs;
+    QSet<QString> seenPaths;
+    for (QTabWidget* tabWidget : {m_tabWidget, m_secondTabWidget}) {
+        if (!tabWidget) continue;
+        for (int i = 0; i < tabWidget->count(); ++i) {
+            EditorWidget* editor = qobject_cast<EditorWidget*>(tabWidget->widget(i));
+            if (!editor) continue;
+            const QString path = editor->getFilePath();
+            if (!path.isEmpty()) {
+                if (seenPaths.contains(path)) continue;
+                seenPaths.insert(path);
+            } else if (!editor->isModified() && editor->getText().isEmpty()) {
+                continue;
+            }
+            tabs.append({editor, tabWidget->tabText(i)});
+        }
+    }
+
+    QSet<QString> written;
+    QSettings session(dir.filePath("session.ini"), QSettings::IniFormat);
+    session.clear();
+    session.setValue("Session/FileCount", tabs.size());
+    int activeIndex = 0;
+    for (int i = 0; i < tabs.size(); ++i) {
+        if (tabs[i].first == m_tabWidget->currentWidget()) activeIndex = i;
+    }
+    session.setValue("Session/ActiveIndex", activeIndex);
+
+    bool allStored = true;
+    for (int i = 0; i < tabs.size(); ++i) {
+        EditorWidget* editor = tabs[i].first;
+        QString snapshotName;
+        if (editor->isModified() || editor->getFilePath().isEmpty()) {
+            snapshotName = QString("tab%1.snapshot").arg(i);
+            QSaveFile file(dir.filePath(snapshotName));
+            if (!file.open(QIODevice::WriteOnly) ||
+                file.write(editor->getText().toUtf8()) < 0 || !file.commit()) {
+                allStored = false;
+                snapshotName.clear();
+            } else {
+                written.insert(snapshotName);
+            }
+        }
+        session.beginGroup(QString("File%1").arg(i));
+        session.setValue("Path", editor->getFilePath());
+        const QString& tabTitle = tabs[i].second;
+        session.setValue("Title", tabTitle.startsWith('*') ? tabTitle.mid(1) : tabTitle);
+        session.setValue("CursorPosition", editor->getCursorPosition());
+        session.setValue("Snapshot", snapshotName);
+        session.endGroup();
+    }
+    session.sync();
+    if (session.status() != QSettings::NoError) {
+        return false;
+    }
+
+    for (const QString& name : dir.entryList({"tab*.snapshot"}, QDir::Files)) {
+        if (!written.contains(name)) {
+            dir.remove(name);
+        }
+    }
+    return allStored;
+}
+
+void MainWindow::restoreSessionSnapshot()
+{
+    QDir dir(sessionSnapshotDir());
+    if (!dir.exists("session.ini")) {
+        return;
+    }
+
+    QSettings session(dir.filePath("session.ini"), QSettings::IniFormat);
+    const int fileCount = session.value("Session/FileCount", 0).toInt();
+    const int activeIndex = session.value("Session/ActiveIndex", 0).toInt();
+    const QString untitledPrefix = tr("Untitled %1").arg(QString());
+
+    for (int i = 0; i < fileCount; ++i) {
+        session.beginGroup(QString("File%1").arg(i));
+        const QString path = session.value("Path").toString();
+        const QString title = session.value("Title").toString();
+        const int cursor = session.value("CursorPosition", 0).toInt();
+        const QString snapshotName = session.value("Snapshot").toString();
+        session.endGroup();
+
+        QString snapshotText;
+        bool hasSnapshot = false;
+        if (!snapshotName.isEmpty()) {
+            QFile file(dir.filePath(snapshotName));
+            if (file.open(QIODevice::ReadOnly)) {
+                snapshotText = QString::fromUtf8(file.readAll());
+                hasSnapshot = true;
+            }
+        }
+
+        EditorWidget* editor = nullptr;
+        if (!path.isEmpty() && QFile::exists(path) && openFile(path)) {
+            editor = currentEditor();
+        } else if (hasSnapshot) {
+            editor = createEditor();
+            QString tabTitle;
+            if (!path.isEmpty()) {
+                editor->setFilePath(path);
+                tabTitle = QFileInfo(path).fileName();
+            } else if (title.startsWith(untitledPrefix)) {
+                tabTitle = title;
+                const int number = title.mid(untitledPrefix.size()).toInt();
+                m_untitledCounter = qMax(m_untitledCounter, number + 1);
+            } else {
+                tabTitle = tr("Untitled %1").arg(m_untitledCounter++);
+            }
+            m_tabWidget->setCurrentIndex(m_tabWidget->addTab(editor, tabTitle));
+        }
+        if (!editor) continue;
+
+        if (hasSnapshot) {
+            editor->setText(snapshotText);
+            editor->setModified(true);
+        }
+        editor->setCursorPosition(cursor);
+    }
+
+    setActiveTab(activeIndex);
+    updateWindowTitle();
+}
+
+void MainWindow::setSessionOwner(bool owner)
+{
+    m_sessionOwner = owner;
+}
+
 // Protected overrides
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (m_sessionOwner && ConfigManager::instance().isSessionRestoreEnabled()
+        && saveSessionSnapshot()) {
+        event->accept();
+        return;
+    }
     if (closeAllFiles()) {
         event->accept();
     } else {
