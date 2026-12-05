@@ -50,7 +50,11 @@ public:
     void setActiveTab(int index);
     int getCursorPosition(int index) const;
     void setCursorPosition(int index, int position);
-    
+
+    bool saveSessionSnapshot();
+    void restoreSessionSnapshot();
+    void setSessionOwner(bool owner);
+
     // UI control
     void setReadOnlyMode(bool readOnly);
     void handleExternalModification(const QString& filePath);
@@ -410,6 +414,7 @@ private:
     // State
     bool m_readOnlyMode;
     int m_untitledCounter;
+    bool m_sessionOwner = true;
     bool m_isFullScreen;
 
     // Tab context menu state
